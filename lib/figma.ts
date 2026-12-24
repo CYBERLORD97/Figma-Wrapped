@@ -1,0 +1,4 @@
+export class FigmaError extends Error { constructor(public status:number, message:string){super(message)} }
+export async function figma<T>(path:string,token:string):Promise<T> {
+ for(let attempt=0;attempt<3;attempt++) { const res=await fetch(`https://api.figma.com/v1${path}`,{headers:{Authorization:`Bearer ${token}`},cache:'no-store'}); if(res.ok)return res.json() as Promise<T>; if((res.status===429||res.status>=500)&&attempt<2){const wait=Math.min(Number(res.headers.get('retry-after')||1),3); await new Promise(r=>setTimeout(r,wait*1000));continue;} throw new FigmaError(res.status,res.status===429?'Figma is rate limiting requests. Please try again shortly.':res.status===403?'This account cannot access that project. Check its permissions.':res.status===401?'Your Figma session expired. Please reconnect.':'Figma could not complete this request. Check the project ID and try again.'); } throw new Error('Figma request failed');
+}

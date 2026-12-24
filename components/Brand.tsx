@@ -1,0 +1,1 @@
+export default function Brand(){return <a className="brand" href="/" aria-label="Figma Wrapped home"><span className="brand-mark"><i/><i/><i/><i/><i/></span><span>figma<span className="brand-light">wrapped</span></span></a>}
