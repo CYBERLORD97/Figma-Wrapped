@@ -2,4 +2,59 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/session';
 import { figma, FigmaError } from '@/lib/figma';
 import { analyze, FileRecord, Version } from '@/lib/analysis';
-export async function POST(request:Request){ if(request.headers.get('origin')!==new URL(request.url).origin)return NextResponse.json({error:'Invalid origin'},{status:403}); const session=await getSession();if(!session)return NextResponse.json({error:'Your session has expired. Please reconnect.'},{status:401}); try { const {projectId,year}=await request.json(); if(!/^\d{1,30}$/.test(projectId)||!Number.isInteger(year)||year<2015||year>new Date().getFullYear())return NextResponse.json({error:'Enter a valid numeric project ID and year.'},{status:400}); const data=await figma<{files:FileRecord[]}>(`/projects/${projectId}/files`,session.token); if(!Array.isArray(data.files))throw new Error('Invalid Figma response'); const files=data.files.filter(f=>typeof f.key==='string'&&typeof f.last_modified==='string').slice(0,100); let versionFiles=0; const versions:Version[]=[]; for(const file of files){ try { let before:string|undefined; for(let page=0;page<5;page++){const q=new URLSearchParams({page_size:'100'}); if(before)q.set('before',before); const v=await figma<{versions:Version[];pagination?:{next_page?:string}}>(`/files/${encodeURIComponent(file.key)}/versions?${q}`,session.token); if(!Array.isArray(v.versions))break; if(page===0)versionFiles++;versions.push(...v.versions.filter(x=>typeof x.created_at==='string')); const next=v.pagination?.next_page; if(!next)break; const nextUrl=new URL(next);before=nextUrl.searchParams.get('before')||undefined;if(!before)break; } } catch(e){if(e instanceof FigmaError&&(e.status===401||e.status===429))throw e;} } const result=analyze(files,versions,year,versionFiles); return NextResponse.json({result,capped:data.files.length>100}); } catch(e){return NextResponse.json({error:e instanceof FigmaError?e.message:'Could not analyze this project. Please try again.'},{status:e instanceof FigmaError?e.status:500});} }
+import { parseFileLinks } from '@/lib/file-input';
+
+export async function POST(request: Request) {
+  if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Invalid origin' }, { status: 403 });
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Your session has expired. Please reconnect.' }, { status: 401 });
+  try {
+    const { fileLinks, year } = await request.json();
+    let keys: string[];
+    try { keys = parseFileLinks(fileLinks); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'Invalid file links.' }, { status: 400 }); }
+    if (!Number.isInteger(year) || year < 2015 || year > new Date().getFullYear()) return NextResponse.json({ error: 'Choose a valid year.' }, { status: 400 });
+    const files: FileRecord[] = [];
+    for (const key of keys) {
+      try {
+        const meta = await figma<{file?: {name?: unknown; last_touched_at?: unknown}}>(`/files/${encodeURIComponent(key)}/meta`, session.token);
+        if (typeof meta.file?.name !== 'string' || typeof meta.file.last_touched_at !== 'string' || !Number.isFinite(Date.parse(meta.file.last_touched_at))) throw new Error('Invalid file metadata');
+        files.push({ key, name: meta.file.name, last_modified: meta.file.last_touched_at });
+      } catch (e) {
+        if (e instanceof FigmaError && [401,429,500,502,503,504].includes(e.status)) throw e;
+        if (e instanceof FigmaError && [403,404].includes(e.status)) return NextResponse.json({ error: 'Figma could not access one of those files. Check that each link is correct and that your connected account can open it.' }, { status: e.status });
+        throw e;
+      }
+    }
+    let versionFiles = 0;
+    const versions: Version[] = [];
+    let versionHistoryPartial = false;
+    for (const file of files) {
+      try {
+        let q = new URLSearchParams({ page_size: '100' });
+        const seen = new Set<string>();
+        for (let page = 0; page < 5; page++) {
+          if (seen.has(q.toString())) { versionHistoryPartial = true; break; }
+          seen.add(q.toString());
+          const v = await figma<{versions: Version[]; pagination?: {next_page?: string}}>(`/files/${encodeURIComponent(file.key)}/versions?${q}`, session.token);
+          if (!Array.isArray(v.versions)) break;
+          if (page === 0) versionFiles++;
+          versions.push(...v.versions.filter(x => typeof x.created_at === 'string'));
+          const next = v.pagination?.next_page;
+          if (!next) break;
+          const nextUrl = new URL(next);
+          const allowed = ['page_size', 'column', 'secondary_column', 'after', 'before', 'secondary_after', 'secondary_before'];
+          const nextQuery = new URLSearchParams();
+          for (const param of allowed) { const value = nextUrl.searchParams.get(param); if (value) nextQuery.set(param, value); }
+          if ((!nextQuery.has('after') && !nextQuery.has('before')) || page === 4) { versionHistoryPartial = true; break; }
+          q = nextQuery;
+        }
+      } catch (e) {
+        if (e instanceof FigmaError && (e.status === 401 || e.status === 429)) throw e;
+        versionHistoryPartial = true;
+      }
+    }
+    return NextResponse.json({ result: { ...analyze(files, versions, year, versionFiles), versionHistoryPartial } });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof FigmaError ? e.message : 'Could not analyze these files. Please try again.' }, { status: e instanceof FigmaError && e.status >= 400 && e.status <= 599 ? e.status : 500 });
+  }
+}
