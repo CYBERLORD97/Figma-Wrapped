@@ -1,0 +1,4 @@
+import { NextResponse } from 'next/server';
+import { randomBytes } from 'crypto';
+import { cookieOptions, seal } from '@/lib/session';
+export async function GET(request:Request) { if(!process.env.FIGMA_CLIENT_ID||!process.env.FIGMA_REDIRECT_URI||!process.env.SESSION_SECRET) return NextResponse.redirect(new URL('/dashboard?error=config',request.url)); const state=randomBytes(32).toString('base64url'); const url=new URL('https://www.figma.com/oauth'); url.search=new URLSearchParams({client_id:process.env.FIGMA_CLIENT_ID,redirect_uri:process.env.FIGMA_REDIRECT_URI,scope:'current_user:read file_metadata:read file_versions:read',state,response_type:'code'}).toString(); const response=NextResponse.redirect(url); response.cookies.set('fw_oauth',seal({state,created:Date.now()}),{...cookieOptions,maxAge:600}); return response; }
