@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import {strict as assert} from 'node:assert';
+import {collectDesign,createDesignCounts,summarizeDesign} from '../lib/design-analysis';
+test('counts observed fonts and visible solid fills per layer without retaining text',()=>{
+ const state=createDesignCounts();collectDesign({type:'DOCUMENT',children:[{type:'TEXT',characters:'a private message',style:{fontFamily:'Inter'},characterStyleOverrides:[1],styleOverrideTable:{1:{fontFamily:'Roboto'},2:{fontFamily:'Unused'}},fills:[{type:'SOLID',color:{r:1,g:0,b:0}},{type:'SOLID',color:{r:1,g:0,b:0}}]},{type:'TEXT',style:{fontFamily:'Hidden'},visible:false},{type:'RECTANGLE',fills:[{type:'SOLID',color:{r:0,g:0,b:1},visible:false}]}]},state);
+ const result=summarizeDesign(state,1,1,false);assert.deepEqual(result.fonts,[{name:'Inter',layers:1},{name:'Roboto',layers:1}]);assert.deepEqual(result.colors,[{hex:'#FF0000',layers:1}]);assert.ok(!JSON.stringify(result).includes('private message'));
+});
+test('ignores invalid colors and marks coverage accurately',()=>{const s=createDesignCounts();collectDesign({fills:[{type:'SOLID',color:{r:5,g:0,b:0}}]},s);const r=summarizeDesign(s,1,2,true);assert.equal(r.colors.length,0);assert.equal(r.filesRequested,2);assert.equal(r.partial,true)});
+
+test('counts actual observed layer types without traversing hidden groups',()=>{const s=createDesignCounts();collectDesign({type:'DOCUMENT',children:[{type:'FRAME',layoutMode:'HORIZONTAL',children:[{type:'INSTANCE'},{type:'COMPONENT'},{type:'COMPONENT_SET'},{type:'VECTOR'},{type:'RECTANGLE'},{type:'ELLIPSE'}]},{type:'FRAME',visible:false,children:[{type:'VECTOR'}]}]},s);const d=summarizeDesign(s,1,1,false);assert.deepEqual(d.layers,{frames:1,vectors:1,instances:1,components:1,componentSets:1,autoLayout:1,shapes:2});});
+
+test('chooses distinct transparent archetypes only where evidence exists',async()=>{const {designArchetype}=await import('../lib/design-analysis');const s=createDesignCounts();collectDesign({children:Array.from({length:5},()=>({type:'INSTANCE'}))},s);const d=summarizeDesign(s,1,1,false);assert.equal(designArchetype(d)?.name,'The System Builder');assert.equal(designArchetype(summarizeDesign(createDesignCounts(),1,1,false)),null);const v=createDesignCounts();collectDesign({children:Array.from({length:5},()=>({type:'VECTOR'}))},v);assert.equal(designArchetype(summarizeDesign(v,1,1,false))?.name,'The Vector Explorer');});
