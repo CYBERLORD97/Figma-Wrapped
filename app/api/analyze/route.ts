@@ -3,6 +3,8 @@ import { getSession } from '@/lib/session';
 import { figma, FigmaError } from '@/lib/figma';
 import { analyze, FileRecord, Version } from '@/lib/analysis';
 import { parseFileLinks } from '@/lib/file-input';
+import { collectVersionHistory } from '@/lib/version-history';
+import { pickFrames, mapPreviews } from '@/lib/frame-previews';
 import { collectDesign, createDesignCounts, summarizeDesign, designArchetype } from '@/lib/design-analysis';
 
 export async function POST(request: Request) {
@@ -10,9 +12,10 @@ export async function POST(request: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Your session has expired. Please reconnect.' }, { status: 401 });
   try {
-    const { fileLinks, year, includeDesign } = await request.json();
+    const { fileLinks, year, includeDesign, includePreviews } = await request.json();
     if (includeDesign !== undefined && typeof includeDesign !== 'boolean') return NextResponse.json({error:'Invalid design analysis setting.'}, {status:400});
-    if (includeDesign && !session.content) return NextResponse.json({error:'Reconnect with design-content access before enabling design details.'}, {status:403});
+    if (includePreviews !== undefined && typeof includePreviews !== 'boolean') return NextResponse.json({error:'Invalid preview setting.'}, {status:400});
+    if ((includeDesign || includePreviews) && !session.content) return NextResponse.json({error:'Reconnect with design-content access before enabling design details.'}, {status:403});
     let keys: string[];
     try { keys = parseFileLinks(fileLinks); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'Invalid file links.' }, { status: 400 }); }
     if (!Number.isInteger(year) || year < 2015 || year > new Date().getFullYear()) return NextResponse.json({ error: 'Choose a valid year.' }, { status: 400 });
@@ -33,48 +36,44 @@ export async function POST(request: Request) {
     const historyKeys: string[] = [];
     let versionHistoryPartial = false;
     for (const file of files) {
-      try {
-        let q = new URLSearchParams({ page_size: '100' });
-        const seen = new Set<string>();
-        for (let page = 0; page < 5; page++) {
-          if (seen.has(q.toString())) { versionHistoryPartial = true; break; }
-          seen.add(q.toString());
-          const v = await figma<{versions: Version[]; pagination?: {next_page?: string}}>(`/files/${encodeURIComponent(file.key)}/versions?${q}`, session.token);
-          if (!Array.isArray(v.versions)) break;
-          if (page === 0) { versionFiles++; historyKeys.push(file.key); }
-          versions.push(...v.versions.filter(x => typeof x.created_at === 'string').map(x => ({created_at:x.created_at, file_key:file.key})));
-          const next = v.pagination?.next_page;
-          if (!next) break;
-          const nextUrl = new URL(next);
-          const allowed = ['page_size', 'column', 'secondary_column', 'after', 'before', 'secondary_after', 'secondary_before'];
-          const nextQuery = new URLSearchParams();
-          for (const param of allowed) { const value = nextUrl.searchParams.get(param); if (value) nextQuery.set(param, value); }
-          if ((!nextQuery.has('after') && !nextQuery.has('before')) || page === 4) { versionHistoryPartial = true; break; }
-          q = nextQuery;
-        }
-      } catch (e) {
-        if (e instanceof FigmaError && (e.status === 401 || e.status === 429)) throw e;
-        versionHistoryPartial = true;
-      }
+      const history=await collectVersionHistory(file.key, query => figma<unknown>(`/files/${encodeURIComponent(file.key)}/versions?${query}`,session.token));
+      if(history.available){ versionFiles++; historyKeys.push(file.key); }
+      if(history.partial || !history.available) versionHistoryPartial=true;
+      versions.push(...history.versions);
     }
     let design;
-    if (includeDesign) {
+    if (includeDesign || includePreviews) {
       const counts=createDesignCounts(); let filesAnalyzed=0; let partial=false;
       for (const file of files) {
         try {
-          const document=await figma<{document?:unknown}>(`/files/${encodeURIComponent(file.key)}?depth=4`,session.token);
-          if (!document.document || typeof document.document !== 'object') { partial=true; continue; }
-          partial=collectDesign(document.document,counts)||partial; filesAnalyzed++;
+          const response=await figma<{document?:unknown}>(`/files/${encodeURIComponent(file.key)}?depth=4`,session.token);
+          if (!response.document || typeof response.document !== 'object') { partial=true; if(includePreviews)file.previewStatus='unavailable'; continue; }
+          if(includeDesign) {
+            const local=createDesignCounts();const localPartial=collectDesign(response.document,local);
+            partial=collectDesign(response.document,counts)||localPartial||partial;filesAnalyzed++;
+            file.design=summarizeDesign(local,1,1,localPartial);
+          }
+          if(includePreviews){
+            const frames=pickFrames(response.document);
+            if(!frames.length){file.previews=[];file.previewStatus='none';}
+            else {
+              try {
+                const q=new URLSearchParams({ids:frames.map(f=>f.id).join(','),format:'png',scale:'0.5'});
+                const rendered=await figma<unknown>(`/images/${encodeURIComponent(file.key)}?${q}`,session.token);
+                file.previews=mapPreviews(frames,rendered);file.previewStatus=file.previews.length===frames.length?'available':file.previews.length?'partial':'unavailable';
+              } catch(e){if(e instanceof FigmaError&&e.status===401)throw e;file.previewStatus='unavailable';}
+            }
+          }
         } catch (e) {
           if (e instanceof FigmaError && e.status===401) throw e;
-          partial=true;
+          if(includeDesign)partial=true;if(includePreviews)file.previewStatus='unavailable';
         }
       }
-      design=summarizeDesign(counts,filesAnalyzed,files.length,partial);
+      if(includeDesign)design=summarizeDesign(counts,filesAnalyzed,files.length,partial);
     }
     const result=analyze(files, versions, year, versionFiles, historyKeys);
     const archetype=design ? designArchetype(design) : null;
-    return NextResponse.json({ result: { ...result, personality:archetype?.name||result.personality, personalityRule:archetype?.rule, versionHistoryPartial, design } });
+    return NextResponse.json({ result: { ...result, personality:archetype?.name||(versionHistoryPartial?'No label yet':result.personality), personalityRule:archetype?.rule, versionHistoryPartial, design } }, {headers:{'Cache-Control':'private, no-store'}});
   } catch (e) {
     return NextResponse.json({ error: e instanceof FigmaError ? e.message : 'Could not analyze these files. Please try again.' }, { status: e instanceof FigmaError && e.status >= 400 && e.status <= 599 ? e.status : 500 });
   }
