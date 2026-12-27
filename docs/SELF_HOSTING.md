@@ -8,7 +8,7 @@ An independent creative yearbook for available Figma metadata. Not affiliated wi
 2. Create a Figma OAuth app in Figma's developer settings. Set its callback to `http://localhost:3000/api/auth/callback` (or your deployed HTTPS origin followed by `/api/auth/callback`). Enable `current_user:read`, `file_metadata:read`, `file_versions:read`, and `file_content:read` in the app configuration. Content access is requested on connection; existing metadata-only sessions must reconnect. Scopes and availability depend on your Figma app and account.
 3. Copy `.env.example` to `.env.local`, fill in the client ID and secret, exact redirect URI, and a random SESSION_SECRET of at least 32 characters (e.g. `openssl rand -base64 48`). Never commit these values.
 4. Run `npm run dev`. Open the app and connect. Paste one or more Figma file links when prompted.
-5. For Vercel, configure the same environment variables with the production callback URI registered in Figma and deploy the Next.js app.
+5. For Vercel, configure the same environment variables with the production callback URI registered in Figma and deploy the Next.js app. For other hosts, set `NEXT_PUBLIC_SITE_URL` to your public HTTPS site origin so link previews point to your own deployment.
 
 ## Scope and privacy
 
