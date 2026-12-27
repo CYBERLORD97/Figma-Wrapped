@@ -3,7 +3,8 @@ import type { FramePreview } from './frame-previews';
 export type FileRecord = {key:string; name:string; last_modified:string; folder_name?:string; editor_type?:string; design?:DesignInsights; previews?:FramePreview[]; previewStatus?:'available'|'partial'|'none'|'unavailable'};
 export type Version = {created_at:string; file_key?:string; label?:string};
 export type FileInsight = {name:string; folder?:string; editorType?:string; lastModified:string; versions:number; historyAvailable:boolean; design?:DesignInsights; previews?:FramePreview[]; previewStatus?:'available'|'partial'|'none'|'unavailable'};
-export type Result = {year:number; fileCount:number; updated:number; months:number[]; versionCount:number; versionFiles:number; personality:string; personalityRule?:string; method:string; files?:FileInsight[]; demo?:boolean; capped?:boolean; versionHistoryPartial?:boolean;design?:DesignInsights};
+export type RateLimitNotice={area:'versions'|'content';retryAfterSeconds?:number;retryAt?:number};
+export type Result = {year:number; fileCount:number; updated:number; months:number[]; versionCount:number; versionFiles:number; personality:string; personalityRule?:string; method:string; files?:FileInsight[]; demo?:boolean; capped?:boolean; versionHistoryPartial?:boolean;rateLimits?:RateLimitNotice[];design?:DesignInsights};
 export function analyze(files:FileRecord[], versions:Version[], year:number, versionFiles:number, historyKeys:string[]=[]):Result {
  const months=Array(12).fill(0); const byFile=new Map<string,number>();
  for(const v of versions){const d=new Date(v.created_at); if(!Number.isNaN(d.valueOf())&&d.getUTCFullYear()===year){months[d.getUTCMonth()]++; if(v.file_key)byFile.set(v.file_key,(byFile.get(v.file_key)||0)+1)}}

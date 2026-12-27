@@ -1,6 +1,13 @@
-export type FrameCandidate={id:string; name:string; width:number; height:number; device:'mobile'|'tablet'|'laptop'};
+export type Device='mobile'|'tablet'|'laptop';
+export type FrameCandidate={id:string; name:string; width:number; height:number; device:Device};
 export type FramePreview={name:string; imageUrl:string; device:'mobile'|'tablet'|'laptop'};
 function obj(value:unknown):Record<string,unknown>|null{return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null}
+/** Dimensions suggest a device, but cannot prove its intended use. Tall web pages use their viewport width, not the full-page aspect ratio. */
+export function inferDevice(width:number,height:number):Device {
+ if(width>=1100)return 'laptop';
+ if(width<600 || height<=500)return 'mobile';
+ return 'tablet';
+}
 /** First eligible top-level frames in the order returned by Figma, across pages. */
 export function pickFrames(document:unknown):FrameCandidate[]{
  const root=obj(document);if(!Array.isArray(root?.children))return [];
@@ -8,7 +15,7 @@ export function pickFrames(document:unknown):FrameCandidate[]{
  for(const pageValue of root.children){const page=obj(pageValue);if(page?.type!=='CANVAS'||page.visible===false||!Array.isArray(page.children))continue;
   for(const nodeValue of page.children){const node=obj(nodeValue);const box=obj(node?.absoluteBoundingBox);if(node?.type!=='FRAME'||node.visible===false||node.opacity===0||typeof node.id!=='string'||!/^\d+:\d+$/.test(node.id)||!box)continue;
    const {width,height}=box;if(typeof width!=='number'||typeof height!=='number'||!Number.isFinite(width)||!Number.isFinite(height)||width<100||height<100||width>10000||height>10000)continue;
-   const ratio=height/width;const device=ratio>=1.3?'mobile':ratio>=0.75?'tablet':'laptop';
+   const device=inferDevice(width,height);
    candidates.push({id:node.id,name:typeof node.name==='string'?node.name.slice(0,100):'Untitled frame',width,height,device});
   }
  }
