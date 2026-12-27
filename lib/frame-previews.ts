@@ -1,7 +1,7 @@
 export type FrameCandidate={id:string; name:string; width:number; height:number; device:'mobile'|'tablet'|'laptop'};
 export type FramePreview={name:string; imageUrl:string; device:'mobile'|'tablet'|'laptop'};
 function obj(value:unknown):Record<string,unknown>|null{return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null}
-/** Size-based candidates only, not a claim of importance or popularity. */
+/** First eligible top-level frames in the order returned by Figma, across pages. */
 export function pickFrames(document:unknown):FrameCandidate[]{
  const root=obj(document);if(!Array.isArray(root?.children))return [];
  const candidates:FrameCandidate[]=[];
@@ -12,7 +12,7 @@ export function pickFrames(document:unknown):FrameCandidate[]{
    candidates.push({id:node.id,name:typeof node.name==='string'?node.name.slice(0,100):'Untitled frame',width,height,device});
   }
  }
- return candidates.sort((a,b)=>b.width*b.height-a.width*a.height).slice(0,3);
+ return candidates.slice(0,3);
 }
 /** Accept only image hosts controlled by Figma; never fetch arbitrary URLs on the server. */
 export function allowedPreviewUrl(value:unknown):string|null{

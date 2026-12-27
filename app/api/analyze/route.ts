@@ -61,11 +61,11 @@ export async function POST(request: Request) {
                 const q=new URLSearchParams({ids:frames.map(f=>f.id).join(','),format:'png',scale:'0.5'});
                 const rendered=await figma<unknown>(`/images/${encodeURIComponent(file.key)}?${q}`,session.token);
                 file.previews=mapPreviews(frames,rendered);file.previewStatus=file.previews.length===frames.length?'available':file.previews.length?'partial':'unavailable';
-              } catch(e){if(e instanceof FigmaError&&e.status===401)throw e;file.previewStatus='unavailable';}
+              } catch(e){if(e instanceof FigmaError&&[401,429].includes(e.status))throw e;file.previewStatus='unavailable';}
             }
           }
         } catch (e) {
-          if (e instanceof FigmaError && e.status===401) throw e;
+          if (e instanceof FigmaError && [401,429].includes(e.status)) throw e;
           if(includeDesign)partial=true;if(includePreviews)file.previewStatus='unavailable';
         }
       }
