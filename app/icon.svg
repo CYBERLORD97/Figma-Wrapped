@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Figma Wrapped icon concept">
+  <rect width="512" height="512" rx="120" fill="#c7b8ff"/>
+  <g transform="translate(141 85)">
+    <path d="M57 0h57v114H57a57 57 0 0 1 0-114Z" fill="#f24e1e"/>
+    <path d="M114 0h57a57 57 0 1 1 0 114h-57Z" fill="#ff7262"/>
+    <path d="M57 114h57v114H57a57 57 0 0 1 0-114Z" fill="#a259ff"/>
+    <circle cx="171" cy="171" r="57" fill="#1abcfe"/>
+    <path d="M57 228h57v57a57 57 0 1 1-57-57Z" fill="#0acf83"/>
+  </g>
+</svg>
